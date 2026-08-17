@@ -130,6 +130,26 @@ export function createApp(repository: ShareRepository, config: Config, logger: L
           bytes: { raw: result.metadata.rawBytes, compressed: result.metadata.compressedBytes },
         }, 200, request);
         logger.log("info", "share_created", { id: result.id, outcome: result.created ? "created" : "deduplicated", rawBytes: result.metadata.rawBytes, compressedBytes: result.metadata.compressedBytes });
+      } else if (url.pathname === "/v1/shares/popular" && request.method === "GET") {
+        enforceLimit(request, config.RATE_LIMIT_READ_MAX, readLimits);
+        const rawLimit = url.searchParams.get("limit");
+        let limit = config.POPULAR_DEFAULT_LIMIT;
+        if (rawLimit !== null) {
+          const parsed = Number(rawLimit);
+          if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > config.POPULAR_MAX_LIMIT) {
+            throw new AppError(400, "INVALID_REQUEST", "limit must be a positive integer within the configured maximum");
+          }
+          limit = parsed;
+        }
+        const shares = await repository.popular(limit);
+        response = json({
+          shares: shares.map((share) => ({
+            id: share.id, name: share.metadata.name, slug: share.metadata.slug,
+            path: `/s/${share.metadata.slug}-${share.id}`, views: share.views,
+            createdAt: share.metadata.createdAt,
+            bytes: { raw: share.metadata.rawBytes, compressed: share.metadata.compressedBytes },
+          })),
+        }, 200, request);
       } else if (url.pathname.startsWith("/v1/shares/") && request.method === "GET") {
         enforceLimit(request, config.RATE_LIMIT_READ_MAX, readLimits);
         const shareId = decodeURIComponent(url.pathname.slice("/v1/shares/".length));
@@ -140,7 +160,7 @@ export function createApp(repository: ShareRepository, config: Config, logger: L
           id: result.id, name: result.metadata.name, slug: result.metadata.slug,
           path: `/s/${result.metadata.slug}-${result.id}`, profile: result.document.profile,
           bytes: { raw: result.metadata.rawBytes, compressed: result.metadata.compressedBytes },
-          createdAt: result.metadata.createdAt,
+          createdAt: result.metadata.createdAt, views: result.views,
         }, 200, request);
       } else {
         throw new AppError(404, "NOT_FOUND", "Route not found");

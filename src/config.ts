@@ -21,7 +21,7 @@ const ENVIRONMENT_KEYS = [
   "PORT", "HOST", "REDIS_URL", "KEY_PREFIX", "FRONTEND_ORIGINS", "MAX_BODY_BYTES",
   "MAX_PROFILE_BYTES", "MAX_COMPRESSED_BYTES", "RATE_LIMIT_CREATE_MAX", "RATE_LIMIT_READ_MAX",
   "RATE_LIMIT_WINDOW_MS", "PROFILE_TTL_SECONDS", "REFRESH_TTL_ON_READ", "REDIS_READY_TIMEOUT_MS",
-  "LOG_LEVEL", "TRUST_PROXY",
+  "POPULAR_DEFAULT_LIMIT", "POPULAR_MAX_LIMIT", "LOG_LEVEL", "TRUST_PROXY",
 ] as const;
 
 const schema = z.object({
@@ -47,6 +47,8 @@ const schema = z.object({
   }),
   REFRESH_TTL_ON_READ: booleanValue(false),
   REDIS_READY_TIMEOUT_MS: positiveInteger(1000),
+  POPULAR_DEFAULT_LIMIT: positiveInteger(20),
+  POPULAR_MAX_LIMIT: positiveInteger(50),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
   TRUST_PROXY: booleanValue(false),
 }).strict().transform((environment, context) => {
@@ -68,6 +70,10 @@ const schema = z.object({
   }
   if (environment.REFRESH_TTL_ON_READ && environment.PROFILE_TTL_SECONDS === undefined) {
     context.addIssue({ code: "custom", path: ["REFRESH_TTL_ON_READ"], message: "requires PROFILE_TTL_SECONDS" });
+    return z.NEVER;
+  }
+  if (environment.POPULAR_DEFAULT_LIMIT > environment.POPULAR_MAX_LIMIT) {
+    context.addIssue({ code: "custom", path: ["POPULAR_DEFAULT_LIMIT"], message: "must be less than or equal to POPULAR_MAX_LIMIT" });
     return z.NEVER;
   }
   return { ...environment, frontendOrigins: origins };

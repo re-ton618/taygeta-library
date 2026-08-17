@@ -6,7 +6,7 @@ import { candidateId, canonicalize, sha256, validateId } from "../src/identity";
 import { createLogger } from "../src/logger";
 import type { CreateResult, ShareRepository } from "../src/repository";
 import { generateSlug, validateShareDocument } from "../src/schema";
-import type { ShareDocumentV2, StoredShare } from "../src/types";
+import type { PopularShare, ShareDocumentV2, StoredShare, ViewedShare } from "../src/types";
 
 const validInput = {
   name: " Hero   Stats ",
@@ -24,6 +24,7 @@ class MemoryRepository implements ShareRepository {
   public gets = 0;
   public available = true;
   readonly records = new Map<string, StoredShare>();
+  readonly views = new Map<string, number>();
 
   async create(document: ShareDocumentV2): Promise<CreateResult> {
     const rawBytes = canonicalize(document).byteLength;
@@ -35,9 +36,25 @@ class MemoryRepository implements ShareRepository {
     return { id, document, metadata, created: true };
   }
 
-  get(id: string): Promise<StoredShare | null> {
+  get(id: string): Promise<ViewedShare | null> {
     this.gets += 1;
-    return Promise.resolve(this.records.get(id) ?? null);
+    const record = this.records.get(id);
+    if (!record) return Promise.resolve(null);
+    const views = (this.views.get(id) ?? 0) + 1;
+    this.views.set(id, views);
+    return Promise.resolve({ ...record, views });
+  }
+
+  popular(limit: number): Promise<PopularShare[]> {
+    return Promise.resolve([...this.views.entries()]
+      .filter(([id, count]) => this.records.has(id) && count >= 1)
+      .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
+      .slice(0, limit)
+      .map(([id, views]) => {
+        const record = this.records.get(id);
+        if (!record) throw new Error("missing ranked share");
+        return { id, metadata: record.metadata, views };
+      }));
   }
 
   ping(): Promise<void> {
@@ -105,7 +122,9 @@ describe("HTTP service", () => {
     expect((await (await app.handler(createRequest())).json() as { created: boolean }).created).toBe(false);
     const retrieved = await app.handler(new Request(`http://service/v1/shares/${firstBody.id}`));
     expect(retrieved.status).toBe(200);
-    expect((await retrieved.json() as { name: string }).name).toBe("Hero Stats");
+    const retrievedBody = await retrieved.json() as { name: string; views: number };
+    expect(retrievedBody.name).toBe("Hero Stats");
+    expect(retrievedBody.views).toBe(1);
   });
 
   test("rejects malformed IDs before repository access", async () => {
@@ -136,5 +155,44 @@ describe("HTTP service", () => {
     expect((await app.handler(new Request("http://service/ready"))).status).toBe(503);
     app.beginShutdown();
     expect((await app.handler(new Request("http://service/v1/shares/x"))).status).toBe(503);
+  });
+
+  test("ranks retrieved shares by view count and validates popular limits", async () => {
+    const repository = new MemoryRepository();
+    const app = createApp(repository, testConfig({ POPULAR_DEFAULT_LIMIT: "2", POPULAR_MAX_LIMIT: "2" }), createLogger("error"));
+    const board = (name: string) => ({ name, profile: { version: 2, pages: [{ title: "Board", widgets: [] }] } });
+    const create = async (name: string) => {
+      const response = await app.handler(new Request("http://service/v1/shares", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(board(name)),
+      }));
+      expect(response.status).toBe(200);
+      return await response.json() as { id: string };
+    };
+    const first = await create("Alpha Board");
+    const second = await create("Beta Board");
+    await create("Unseen Board");
+    await app.handler(new Request(`http://service/v1/shares/${first.id}`));
+    await app.handler(new Request(`http://service/v1/shares/${second.id}`));
+    await app.handler(new Request(`http://service/v1/shares/${second.id}`));
+    const ranked = await app.handler(new Request("http://service/v1/shares/popular?limit=2"));
+    expect(ranked.status).toBe(200);
+    const alphaBytes = canonicalize(validateShareDocument(board("Alpha Board"))).byteLength;
+    const betaBytes = canonicalize(validateShareDocument(board("Beta Board"))).byteLength;
+    expect(await ranked.json()).toEqual({
+      shares: [
+        { id: second.id, name: "Beta Board", slug: "beta-board", path: `/s/beta-board-${second.id}`, views: 2, createdAt: "2026-08-16T12:00:00.000Z", bytes: { raw: betaBytes, compressed: betaBytes } },
+        { id: first.id, name: "Alpha Board", slug: "alpha-board", path: `/s/alpha-board-${first.id}`, views: 1, createdAt: "2026-08-16T12:00:00.000Z", bytes: { raw: alphaBytes, compressed: alphaBytes } },
+      ],
+    });
+    const capped = await app.handler(new Request("http://service/v1/shares/popular?limit=1"));
+    expect((await capped.json() as { shares: Array<{ id: string }> }).shares.map((share) => share.id)).toEqual([second.id]);
+    expect((await app.handler(new Request("http://service/v1/shares/popular?limit=3"))).status).toBe(400);
+    expect((await app.handler(new Request("http://service/v1/shares/popular?limit=0"))).status).toBe(400);
+  });
+
+  test("rejects a default popular limit above the maximum", () => {
+    expect(() => testConfig({ POPULAR_DEFAULT_LIMIT: "10", POPULAR_MAX_LIMIT: "5" })).toThrow("POPULAR_DEFAULT_LIMIT");
   });
 });

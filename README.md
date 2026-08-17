@@ -4,7 +4,7 @@ Native Bun service for storing and retrieving validated Deadlock Buddy v2 custom
 
 ## Architecture
 
-`Bun.serve` exposes four routes. Zod strictly validates input, canonical JSON recursively sorts object keys, SHA-256 identifies the complete normalized document, and Base58 encodes an initial 16-byte hash prefix. Redis stores canonical JSON as binary gzip plus its full hash and metadata. A Lua compare-and-insert transaction extends the prefix through 32 bytes on collision and never overwrites another hash. The readable slug is decorative; only the ID is accepted for retrieval.
+`Bun.serve` exposes five routes. Zod strictly validates input, canonical JSON recursively sorts object keys, SHA-256 identifies the complete normalized document, and Base58 encodes an initial 16-byte hash prefix. Redis stores canonical JSON as binary gzip plus its full hash and metadata. A Lua compare-and-insert transaction extends the prefix through 32 bytes on collision and never overwrites another hash. Successful retrievals increment a Redis sorted set of view counts. The readable slug is decorative; only the ID is accepted for retrieval.
 
 ## Local setup
 
@@ -46,6 +46,8 @@ bun run start
 | `PROFILE_TTL_SECONDS` | empty | Optional positive TTL; empty persists indefinitely |
 | `REFRESH_TTL_ON_READ` | `false` | Refresh all three record keys; requires TTL |
 | `REDIS_READY_TIMEOUT_MS` | `1000` | Readiness timeout |
+| `POPULAR_DEFAULT_LIMIT` | `20` | Default `GET /v1/shares/popular` page size |
+| `POPULAR_MAX_LIMIT` | `50` | Maximum accepted `limit` query value |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error` |
 | `TRUST_PROXY` | `false` | Trust only the first `X-Forwarded-For` value for rate identity |
 
@@ -77,7 +79,21 @@ The normalized display name participates in identity. Equivalent Unicode whitesp
 curl http://localhost:3000/v1/shares/QmP2f8f6xAQwNcX38S8VvZ
 ```
 
-HTTP 200 includes `id`, canonical `name`, decorative `slug` and frontend `path`, `profile`, byte counts, and `createdAt`. The API does not parse `/s/<slug>-<id>`; the frontend must extract the opaque ID.
+HTTP 200 includes `id`, canonical `name`, decorative `slug` and frontend `path`, `profile`, byte counts, `createdAt`, and `views`. Each successful retrieval increments `views`. The API does not parse `/s/<slug>-<id>`; the frontend must extract the opaque ID.
+
+### Popular
+
+```sh
+curl 'http://localhost:3000/v1/shares/popular?limit=20'
+```
+
+HTTP 200 lists shares that have been retrieved at least once, highest `views` first:
+
+```json
+{"shares":[{"id":"QmP2f8f6xAQwNcX38S8VvZ","name":"Hero Stats","slug":"hero-stats","path":"/s/hero-stats-QmP2f8f6xAQwNcX38S8VvZ","views":12,"createdAt":"2026-08-16T12:00:00.000Z","bytes":{"raw":108,"compressed":95}}]}
+```
+
+`limit` is optional, defaults to `POPULAR_DEFAULT_LIMIT`, and must be an integer from 1 through `POPULAR_MAX_LIMIT`. The list omits profile payloads. Ranking is not unique per visitor.
 
 Common errors:
 
@@ -106,9 +122,10 @@ For ID `<id>`:
 deadlock-share:v1:profile:<id>  binary gzip canonical document
 deadlock-share:v1:hash:<id>     lowercase full SHA-256
 deadlock-share:v1:meta:<id>     compact JSON metadata
+deadlock-share:v1:views         sorted set of share IDs scored by retrieval count
 ```
 
-All keys are written atomically and receive the same optional TTL. Partial records, invalid gzip, hash mismatches, noncanonical bytes, and invalid stored documents return a controlled 500 and emit privacy-safe diagnostics.
+Profile, hash, and metadata keys are written atomically and receive the same optional TTL. The views set is updated on successful retrieval and has no TTL; missing or expired members are removed when a retrieve misses or when popular ranking skips them. Partial records, invalid gzip, hash mismatches, noncanonical bytes, and invalid stored documents return a controlled 500 and emit privacy-safe diagnostics.
 
 ## Docker
 

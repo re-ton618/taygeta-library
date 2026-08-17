@@ -42,3 +42,11 @@ export type StoredShare = {
   document: ShareDocumentV2;
   metadata: ShareMetadata;
 };
+
+export type ViewedShare = StoredShare & { views: number };
+
+export type PopularShare = {
+  id: string;
+  metadata: ShareMetadata;
+  views: number;
+};
