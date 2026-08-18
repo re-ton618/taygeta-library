@@ -5,7 +5,7 @@ import { bytesToHex, candidateId, canonicalize, sha256 } from "./identity";
 import { generateSlug, validateShareDocument } from "./schema";
 import type { Config } from "./config";
 import type { Logger } from "./logger";
-import type { PopularShare, ShareDocumentV2, ShareMetadata, ViewedShare } from "./types";
+import type { PopularShare, ShareDocumentV3, ShareMetadata, ViewedShare } from "./types";
 
 const INSERT_SCRIPT = `
 local existingHash = redis.call('GET', KEYS[2])
@@ -31,13 +31,13 @@ return 1
 
 export type CreateResult = {
   id: string;
-  document: ShareDocumentV2;
+  document: ShareDocumentV3;
   metadata: ShareMetadata;
   created: boolean;
 };
 
 export type ShareRepository = {
-  create(document: ShareDocumentV2): Promise<CreateResult>;
+  create(document: ShareDocumentV3): Promise<CreateResult>;
   get(id: string): Promise<ViewedShare | null>;
   popular(limit: number): Promise<PopularShare[]>;
   ping(timeoutMs: number): Promise<void>;
@@ -98,7 +98,7 @@ export function createShareRepository(redis: Redis, config: Config, logger: Logg
         createdAt,
         rawBytes: canonical.byteLength,
         compressedBytes: compressed.byteLength,
-        version: 2,
+        version: 3,
         name: document.name,
         slug: generateSlug(document.name),
       };
@@ -146,7 +146,7 @@ export function createShareRepository(redis: Redis, config: Config, logger: Logg
         const actualHash = bytesToHex(await hash(canonical));
         if (canonical.byteLength !== raw.byteLength || !Buffer.from(canonical).equals(raw) || actualHash !== hashHex) throw new Error("stored identity mismatch");
         const parsedMetadata = parsed as Partial<ShareMetadata>;
-        if (parsedMetadata.version !== 2 || parsedMetadata.name !== document.name || parsedMetadata.slug !== generateSlug(document.name)
+        if (parsedMetadata.version !== 3 || parsedMetadata.name !== document.name || parsedMetadata.slug !== generateSlug(document.name)
           || parsedMetadata.rawBytes !== raw.byteLength || parsedMetadata.compressedBytes !== compressed.byteLength
           || typeof parsedMetadata.createdAt !== "string" || Number.isNaN(Date.parse(parsedMetadata.createdAt))) throw new Error("invalid metadata");
         stored = document;
@@ -198,7 +198,7 @@ export function createShareRepository(redis: Redis, config: Config, logger: Logg
           }
           try {
             const metadata = JSON.parse(raw) as Partial<ShareMetadata>;
-            if (metadata.version !== 2 || typeof metadata.name !== "string" || metadata.slug !== generateSlug(metadata.name)
+            if (metadata.version !== 3 || typeof metadata.name !== "string" || metadata.slug !== generateSlug(metadata.name)
               || typeof metadata.rawBytes !== "number" || typeof metadata.compressedBytes !== "number"
               || typeof metadata.createdAt !== "string" || Number.isNaN(Date.parse(metadata.createdAt))
               || !Number.isSafeInteger(entry.views) || entry.views < 1) {

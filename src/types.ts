@@ -1,4 +1,4 @@
-export const WIDGET_TYPES = [
+export const GEOMETRY_ONLY_WIDGET_TYPES = [
   "telemetry-snapshot",
   "rank-distribution",
   "na-leaderboard",
@@ -6,24 +6,42 @@ export const WIDGET_TYPES = [
   "hero-winrate",
   "item-popularity",
   "item-winrate",
+  "popular-layouts",
 ] as const;
 
-export type DashboardPanelType = (typeof WIDGET_TYPES)[number];
+export type GeometryOnlyWidgetType = (typeof GEOMETRY_ONLY_WIDGET_TYPES)[number];
 
-export type ShareDocumentV2 = {
+type ShareWidgetGeometry = {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+};
+
+export type GeometryOnlyWidget = ShareWidgetGeometry & {
+  type: GeometryOnlyWidgetType;
+};
+
+export type HeroWinrateOverTimeWidget = ShareWidgetGeometry & {
+  type: "hero-winrate-over-time";
+  settings: {
+    heroIds: number[];
+    minUnixTimestamp: number;
+    minAverageBadge: number;
+    maxAverageBadge: number;
+  };
+};
+
+export type ShareWidget = GeometryOnlyWidget | HeroWinrateOverTimeWidget;
+
+export type ShareDocumentV3 = {
   name: string;
   profile: {
-    version: 2;
+    version: 3;
     pages: Array<{
       title: string;
-      widgets: Array<{
-        id: string;
-        type: DashboardPanelType;
-        x: number;
-        y: number;
-        w: number;
-        h: number;
-      }>;
+      widgets: ShareWidget[];
     }>;
   };
 };
@@ -32,14 +50,14 @@ export type ShareMetadata = {
   createdAt: string;
   rawBytes: number;
   compressedBytes: number;
-  version: 2;
+  version: 3;
   name: string;
   slug: string;
 };
 
 export type StoredShare = {
   id: string;
-  document: ShareDocumentV2;
+  document: ShareDocumentV3;
   metadata: ShareMetadata;
 };
 

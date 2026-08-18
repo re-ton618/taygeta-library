@@ -1,6 +1,6 @@
 # Deadlock Buddy Share Service
 
-Native Bun service for storing and retrieving validated Deadlock Buddy v2 custom-tab bundles. Documents are **not encrypted**. Anyone possessing a valid opaque ID can retrieve its profile.
+Native Bun service for storing and retrieving validated Deadlock Buddy version 3 custom-tab bundles. Documents are **not encrypted**. Anyone possessing a valid opaque ID can retrieve its profile.
 
 ## Architecture
 
@@ -62,7 +62,7 @@ All responses are JSON except successful preflight. Errors have `error` and `mes
 ```sh
 curl -X POST http://localhost:3000/v1/shares \
   -H 'Content-Type: application/json' \
-  -d '{"name":"Hero Stats","profile":{"version":2,"pages":[{"title":"NA Picks","widgets":[]}]}}'
+  -d '{"name":"Hero Stats","profile":{"version":3,"pages":[{"title":"NA Picks","widgets":[{"id":"chart-1","type":"hero-winrate-over-time","x":0,"y":0,"w":2,"h":19,"settings":{"heroIds":[1,3,4],"minUnixTimestamp":1768780800,"minAverageBadge":61,"maxAverageBadge":116}}]}]}}'
 ```
 
 HTTP 200 for both insertion and deduplication:
@@ -72,6 +72,8 @@ HTTP 200 for both insertion and deduplication:
 ```
 
 The normalized display name participates in identity. Equivalent Unicode whitespace deduplicates; different normalized names do not.
+
+Version 3 accepts two strict widget variants. Geometry-only widgets contain `id`, `type`, `x`, `y`, `w`, and `h`; valid types are `telemetry-snapshot`, `rank-distribution`, `na-leaderboard`, `hero-popularity`, `hero-winrate`, `item-popularity`, `item-winrate`, and `popular-layouts`. `hero-winrate-over-time` additionally requires a strict `settings` object with 1–8 unique catalog `heroIds`, a positive safe-integer `minUnixTimestamp`, and integer `minAverageBadge`/`maxAverageBadge` values from 0 through 116 where the minimum does not exceed the maximum. Geometry-only widgets reject `settings`; version 2 documents are rejected.
 
 ### Retrieve
 
