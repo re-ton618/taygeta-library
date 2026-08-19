@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AppError } from "./errors";
-import { GEOMETRY_ONLY_WIDGET_TYPES, type ShareDocumentV3 } from "./types";
+import { GAME_STATS_METRICS, GEOMETRY_ONLY_WIDGET_TYPES, type ShareDocumentV3 } from "./types";
 
 function codePointLength(value: string): number {
   return [...value].length;
@@ -44,8 +44,7 @@ const heroIdsSchema = z.array(z.number().int().refine((id) => HERO_IDS.has(id), 
     });
   });
 
-const chartSettingsSchema = z.object({
-  heroIds: heroIdsSchema,
+const timeSeriesFilterSettingsSchema = z.object({
   minUnixTimestamp: z.number().positive().safe().int(),
   minAverageBadge: coordinate(0, 116),
   maxAverageBadge: coordinate(0, 116),
@@ -55,13 +54,34 @@ const chartSettingsSchema = z.object({
   }
 });
 
+const chartSettingsSchema = timeSeriesFilterSettingsSchema.safeExtend({
+  heroIds: heroIdsSchema,
+});
+
+const gameStatsSettingsSchema = timeSeriesFilterSettingsSchema.safeExtend({
+  metrics: z.array(z.enum(GAME_STATS_METRICS)).min(1).max(8)
+    .superRefine((metrics, context) => {
+      const seen = new Set<string>();
+      metrics.forEach((metric, index) => {
+        if (seen.has(metric)) context.addIssue({ code: "custom", path: [index], message: "Metrics must be unique" });
+        seen.add(metric);
+      });
+    }),
+});
+
 const heroWinrateOverTimeWidgetSchema = z.object({
   ...widgetGeometrySchema,
   type: z.literal("hero-winrate-over-time"),
   settings: chartSettingsSchema,
 }).strict();
 
-const widgetSchema = z.discriminatedUnion("type", [geometryOnlyWidgetSchema, heroWinrateOverTimeWidgetSchema]);
+const totalMatchesOverTimeWidgetSchema = z.object({
+  ...widgetGeometrySchema,
+  type: z.literal("total-matches-over-time"),
+  settings: gameStatsSettingsSchema,
+}).strict();
+
+const widgetSchema = z.discriminatedUnion("type", [geometryOnlyWidgetSchema, heroWinrateOverTimeWidgetSchema, totalMatchesOverTimeWidgetSchema]);
 
 const pageSchema = z.object({
   title: boundedText(40, (value) => value.trim()),

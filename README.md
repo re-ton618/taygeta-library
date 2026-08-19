@@ -73,7 +73,7 @@ HTTP 200 for both insertion and deduplication:
 
 The normalized display name participates in identity. Equivalent Unicode whitespace deduplicates; different normalized names do not.
 
-Version 3 accepts two strict widget variants. Geometry-only widgets contain `id`, `type`, `x`, `y`, `w`, and `h`; valid types are `telemetry-snapshot`, `rank-distribution`, `na-leaderboard`, `hero-popularity`, `hero-winrate`, `item-popularity`, `item-winrate`, and `popular-layouts`. `hero-winrate-over-time` additionally requires a strict `settings` object with 1–8 unique catalog `heroIds`, a positive safe-integer `minUnixTimestamp`, and integer `minAverageBadge`/`maxAverageBadge` values from 0 through 116 where the minimum does not exceed the maximum. Geometry-only widgets reject `settings`; version 2 documents are rejected.
+Version 3 accepts three strict widget variants. Geometry-only widgets contain `id`, `type`, `x`, `y`, `w`, and `h`; valid types are `telemetry-snapshot`, `rank-distribution`, `na-leaderboard`, `hero-popularity`, `hero-winrate`, `item-popularity`, `item-winrate`, and `popular-layouts`. `hero-winrate-over-time` additionally requires a strict `settings` object with 1–8 unique catalog `heroIds`. `total-matches-over-time` requires a strict `settings` object with 1–8 unique game-stat `metrics`. Both time-series widgets require a positive safe-integer `minUnixTimestamp` and integer `minAverageBadge`/`maxAverageBadge` values from 0 through 116 where the minimum does not exceed the maximum. Valid game-stat metrics are the response fields supported by the frontend game-stats chart, excluding `bucket`; unknown metrics are rejected. Geometry-only widgets reject `settings`; version 2 documents are rejected.
 
 ### Retrieve
 

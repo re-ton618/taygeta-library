@@ -6,7 +6,7 @@ import { candidateId, canonicalize, sha256, validateId } from "../src/identity";
 import { createLogger } from "../src/logger";
 import type { CreateResult, ShareRepository } from "../src/repository";
 import { generateSlug, validateShareDocument } from "../src/schema";
-import type { HeroWinrateOverTimeWidget, PopularShare, ShareDocumentV3, StoredShare, ViewedShare } from "../src/types";
+import type { HeroWinrateOverTimeWidget, PopularShare, ShareDocumentV3, StoredShare, TotalMatchesOverTimeWidget, ViewedShare } from "../src/types";
 
 const REPORTED_FIXTURE: ShareDocumentV3 = {
   name: "test",
@@ -50,6 +50,21 @@ const validInput = {
 
 const chartWidget = REPORTED_FIXTURE.profile.pages[0]?.widgets[0] as HeroWinrateOverTimeWidget;
 
+const gameStatsWidget: TotalMatchesOverTimeWidget = {
+  id: "total-matches-over-time-13ba13ae-3e0c-4333-825a-eefbc4fd44fc",
+  type: "total-matches-over-time",
+  x: 0,
+  y: 19,
+  w: 3,
+  h: 18,
+  settings: {
+    metrics: ["total_matches", "avg_kills"],
+    minUnixTimestamp: 1785430800,
+    minAverageBadge: 0,
+    maxAverageBadge: 116,
+  },
+};
+
 function documentWithWidget(widget: unknown): unknown {
   return { name: "Chart", profile: { version: 3, pages: [{ title: "Chart", widgets: [widget] }] } };
 }
@@ -88,6 +103,20 @@ function invalidVersionThreeDocuments(): Array<[string, unknown]> {
     ["reversed badge range", chartDocument({ ...settings, minAverageBadge: 100, maxAverageBadge: 99 })],
     ["settings on geometry-only widget", documentWithWidget({ ...validInput.profile.pages[0].widgets[0], settings })],
     ["unknown widget type", documentWithWidget({ ...validInput.profile.pages[0].widgets[0], type: "unknown" })],
+  ];
+}
+
+function invalidGameStatsDocuments(): Array<[string, unknown]> {
+  const settings = gameStatsWidget.settings;
+  return [
+    ["missing game-stats settings", documentWithWidget({ id: gameStatsWidget.id, type: gameStatsWidget.type, x: 0, y: 0, w: 3, h: 18 })],
+    ["unknown game-stats settings field", documentWithWidget({ ...gameStatsWidget, settings: { ...settings, unknown: true } })],
+    ["empty metrics", documentWithWidget({ ...gameStatsWidget, settings: { ...settings, metrics: [] } })],
+    ["duplicate metrics", documentWithWidget({ ...gameStatsWidget, settings: { ...settings, metrics: ["total_matches", "total_matches"] } })],
+    ["over eight metrics", documentWithWidget({ ...gameStatsWidget, settings: { ...settings, metrics: ["total_matches", "total_players", "team0_wins", "team1_wins", "avg_duration_s", "avg_kills", "avg_deaths", "avg_assists", "avg_kd_ratio"] } })],
+    ["unknown metric", documentWithWidget({ ...gameStatsWidget, settings: { ...settings, metrics: ["unknown_metric"] } })],
+    ["game-stats zero timestamp", documentWithWidget({ ...gameStatsWidget, settings: { ...settings, minUnixTimestamp: 0 } })],
+    ["game-stats reversed badge range", documentWithWidget({ ...gameStatsWidget, settings: { ...settings, minAverageBadge: 100, maxAverageBadge: 99 } })],
   ];
 }
 
@@ -155,6 +184,14 @@ describe("validation", () => {
 
   test("rejects version 2 and every malformed chart contract", () => {
     for (const [name, input] of invalidVersionThreeDocuments()) {
+      expect(() => validateShareDocument(input), name).toThrow(AppError);
+    }
+  });
+
+  test("accepts the strict game-stats chart contract", () => {
+    const document = documentWithWidget(gameStatsWidget);
+    expect(validateShareDocument(document)).toEqual(document as ShareDocumentV3);
+    for (const [name, input] of invalidGameStatsDocuments()) {
       expect(() => validateShareDocument(input), name).toThrow(AppError);
     }
   });
@@ -240,6 +277,18 @@ describe("HTTP service", () => {
     const retrieved = await app.handler(new Request(`http://service/v1/shares/${id}`));
     expect(retrieved.status).toBe(200);
     expect((await retrieved.json() as { profile: unknown }).profile).toEqual(input.profile);
+  });
+
+  test("stores and retrieves a strict game-stats chart widget", async () => {
+    const repository = new MemoryRepository();
+    const app = createApp(repository, testConfig(), createLogger("error"));
+    const input = documentWithWidget(gameStatsWidget);
+    const created = await app.handler(new Request("http://service/v1/shares", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) }));
+    expect(created.status).toBe(200);
+    const { id } = await created.json() as { id: string };
+    const retrieved = await app.handler(new Request(`http://service/v1/shares/${id}`));
+    expect(retrieved.status).toBe(200);
+    expect((await retrieved.json() as { profile: unknown }).profile).toEqual((input as ShareDocumentV3).profile);
   });
 
   test("returns the stable invalid-document response for malformed version 3 contracts", async () => {
